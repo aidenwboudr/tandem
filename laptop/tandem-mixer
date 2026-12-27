@@ -788,6 +788,7 @@ def transparent(win):
     if visual:
         win.set_visual(visual)
     win.set_app_paintable(True)
+    win.get_style_context().add_class("own-look")  # a desktop-wide GTK stylesheet can skip windows marked so
 
 
 class Fader:
