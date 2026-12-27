@@ -18,6 +18,11 @@ Usage: tandem-mixer                   run (user service)
        tandem-mixer --restore-waybar  undo --setup-waybar
        tandem-mixer --toggle          open/close the mixer (for keybinds)
        tandem-mixer --demo [--np]     fake data, always open (screenshots; --np: only the bar pill)
+
+Two looks ("theme" in ~/.config/tandem/mixer.json): "bar" matches a dark waybar, "glass" is a light
+frosted pill and sheet for a desktop without a bar, where the compositor blurs what's behind the
+"tandem-np" and "tandem" layer surfaces. The default, "auto", is glass under niri and its forks.
+Without a bar to hover, right-click the pill for the mixer.
 """
 import glob
 import json
@@ -59,7 +64,7 @@ DEMO = "--demo" in sys.argv
 # Bar geometry (overridable in mixer.json; defaults = the rice SPEC / waybar config).
 GEOM = {"bar_margin_top": 4, "bar_margin_left": 6, "bar_height": 27, "gap": 6, "width": 400,
         "audio_module": "pulseaudio", "indicator": "<span foreground='#8aadf4'>󰄜</span>",
-        "np_width": 420, "media_players": ["spotify"],
+        "np_width": 420, "theme": "auto", "media_players": ["spotify"],
         "ignore_apps": ["speech-dispatcher", "voxtype"]}
 
 WAYBAR_DIR = os.path.expanduser("~/.config/waybar")
@@ -121,6 +126,93 @@ button.seg-b.on { background: #8aadf4; color: #24273a; }
 button.seg-b.pending { background: #363a4f; color: #cad3f5; }
 .hubnote { color: #6e738d; font-size: 10px; }
 """
+
+
+# The glass look: white at 62 % with a white edge, ink text. The blur, rounding and shadow behind it are
+# the compositor's (a layer rule on the namespace), so the sheet's corners must match the rule's.
+GLASS_CSS = b"""
+* { font-family: "Bricolage Grotesque", "Inter", sans-serif; font-size: 14px; }
+window { background: transparent; }
+.mixer { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 22px;
+         padding: 16px 18px 14px; color: #10243a; }
+.section { color: #4d6580; font-size: 12px; }
+.where, .title, .hubnote { color: #4d6580; font-size: 12px; }
+.app { color: #10243a; font-weight: 500; }
+.pct { color: #4d6580; font-size: 12px; min-width: 40px; }
+.pct:hover { color: #10243a; }
+.sep { background: rgba(16, 36, 58, 0.08); min-height: 1px; margin: 12px 0 10px; }
+.empty { color: #4d6580; }
+.glyph, button.pp label { font-family: "VictorMono Nerd Font", "Symbols Nerd Font", monospace; }
+button.pp { background: rgba(16, 36, 58, 0.07); color: #10243a; border: none; border-radius: 9px; padding: 0 9px;
+            min-height: 26px; min-width: 26px; box-shadow: none; text-shadow: none; transition: background 150ms ease; }
+button.pp:hover { background: rgba(255, 255, 255, 0.75); }
+button.dev { background: transparent; color: #4d6580; border: none; border-radius: 9px; padding: 3px 9px;
+             box-shadow: none; text-shadow: none; min-height: 0; transition: background 150ms ease, color 150ms ease; }
+button.dev label { font-size: 13px; }
+button.dev:hover { background: rgba(255, 255, 255, 0.4); color: #10243a; }
+button.dev.current { color: #10243a; font-weight: 500; }
+scale { padding: 6px 0; }
+scale trough { background: rgba(16, 36, 58, 0.12); min-height: 4px; border-radius: 2px; border: none; box-shadow: none; }
+scale highlight { background: rgba(16, 36, 58, 0.72); border-radius: 2px; border: none; box-shadow: none; }
+scale slider { background: #ffffff; min-width: 14px; min-height: 14px; border-radius: 7px; margin: -5px;
+               border: 1px solid rgba(16, 36, 58, 0.18); box-shadow: none; }
+scale.muted highlight { background: rgba(16, 36, 58, 0.25); }
+.hubrow { margin-bottom: 2px; }
+.seg { background: rgba(16, 36, 58, 0.07); border-radius: 10px; padding: 2px; }
+button.seg-b { background: transparent; color: #4d6580; border: none; border-radius: 8px; padding: 2px 12px;
+               min-height: 0; box-shadow: none; text-shadow: none; transition: background 220ms ease, color 220ms ease; }
+button.seg-b label { font-size: 13px; }
+button.seg-b:hover { color: #10243a; }
+button.seg-b.on { background: rgba(255, 255, 255, 0.85); color: #10243a; }
+button.seg-b.pending { background: rgba(255, 255, 255, 0.4); color: #10243a; }
+
+.np { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 14px;
+      padding: 0 5px 0 4px; }
+.np .art { border-radius: 8px; background-size: cover; background-position: center; min-width: 24px; min-height: 24px; }
+.np .noart { color: #4d6580; font-family: "VictorMono Nerd Font", monospace; font-size: 14px; min-width: 24px; }
+.np .song { color: #10243a; font-size: 14px; }
+.np .src { color: #4d6580; font-family: "VictorMono Nerd Font", monospace; font-size: 13px; }
+.np button { background: transparent; color: #4d6580; border: none; box-shadow: none; text-shadow: none;
+             min-height: 24px; min-width: 24px; padding: 0 3px; border-radius: 8px;
+             transition: background 150ms ease, color 150ms ease; }
+.np button label { font-family: "VictorMono Nerd Font", "Symbols Nerd Font", monospace; font-size: 15px; }
+.np button:hover { background: rgba(255, 255, 255, 0.75); color: #10243a; }
+.np button.play { color: #10243a; }
+.progress { background-color: rgba(16, 36, 58, 0.5); min-height: 2px; border-radius: 1px; }
+"""
+GLASS_GEOM = {"bar_margin_top": 5, "bar_height": 38, "gap": 8, "np_width": 400}
+
+
+def niri_socket():
+    """The niri (or fork) that owns our display, if that's what we're running under."""
+    s = os.environ.get("NIRI_SOCKET")
+    if s and os.path.exists(s):
+        return s
+    found = glob.glob(os.path.join(RUNTIME, "niri.%s.*.sock" % os.environ.get("WAYLAND_DISPLAY", "?")))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def focus_window(app):
+    """Bring the player's window up: niri over its IPC, else sway."""
+    sock = niri_socket()
+    if not sock:
+        subprocess.Popen(["sh", "-c", f"swaymsg '[app_id=\"(?i){app}\"] focus' >/dev/null 2>&1 || "
+                                      f"swaymsg '[class=\"(?i){app}\"] focus' >/dev/null 2>&1"])
+        return
+
+    def ask(req):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(1)
+            s.connect(sock)
+            s.sendall(json.dumps(req).encode() + b"\n")
+            return json.loads(s.makefile().readline())
+    try:
+        for w in ask("Windows")["Ok"]["Windows"]:
+            if app in (w.get("app_id") or "").lower():
+                ask({"Action": {"FocusWindow": {"id": w["id"]}}})
+                return
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
 
 
 # ---------------------------------------------------------------- data: laptop
@@ -484,6 +576,7 @@ class Row(Gtk.Box):
     def __init__(self, on_toggle, on_volume, on_mute=None, master=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.on_toggle, self.on_volume, self.on_mute = on_toggle, on_volume, on_mute
+        self.master = master
         self.dragging = False
         self.pending = None
         top = Gtk.Box(spacing=8)
@@ -537,6 +630,8 @@ class Row(Gtk.Box):
         return False
 
     def update(self, app, title, volume, mute=False, playing=None):
+        if GEOM["theme"] == "glass" and app.isupper() and self.master:  # OUTPUT, MIC, PHONE
+            app = app.capitalize()
         self.app.set_text(app)
         self.title.set_text(title or "")
         self.title.set_visible(bool(title))
@@ -565,7 +660,7 @@ class HubSwitch(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         top.get_style_context().add_class("hubrow")
-        title = Gtk.Label(label="HUB", xalign=0)
+        title = Gtk.Label(label="Hub" if GEOM["theme"] == "glass" else "HUB", xalign=0)
         title.get_style_context().add_class("section")
         top.pack_start(title, False, False, 0)
         seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -705,6 +800,11 @@ class Fader:
 
     def to(self, target):
         self.target = target
+        if GEOM["theme"] == "glass":  # a blur can't fade with the widget: the compositor animates the surface
+            self.w.set_opacity(target)
+            if target == 0.0:
+                self.on_hidden()
+            return
         if self.anim is None:
             self.t0, self.start = time.monotonic(), self.w.get_opacity()
             self.anim = GLib.timeout_add(16, self._step)
@@ -813,7 +913,7 @@ class NowPlaying:
         self.tint = None
         self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
         self.win.set_decorated(False)
-        if "--np" not in sys.argv:  # the demo paints the bar color behind it instead
+        if "--np" not in sys.argv or GEOM["theme"] == "glass":  # the demo paints the bar color behind it instead
             transparent(self.win)
         inset = 3
         if GtkLayerShell is not None:
@@ -830,6 +930,7 @@ class NowPlaying:
         self.pill = Gtk.Box(spacing=7)
         self.pill.get_style_context().add_class("np")
         self.pill.set_size_request(GEOM["np_width"], height)
+        self.muted = "#4d6580" if GEOM["theme"] == "glass" else "#8087a2"  # the artist
         self.pill_css = Gtk.CssProvider()
         self.pill.get_style_context().add_provider(self.pill_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
@@ -841,7 +942,8 @@ class NowPlaying:
             self.stack.add_named(box, str(i))
         title_click = Gtk.EventBox()
         title_click.add(self.stack)
-        title_click.connect("button-press-event", lambda *_: self.on_command(self.current, "focus"))
+        title_click.connect("button-press-event", lambda _w, e: self.on_command(
+            self.current, "mixer" if e.button == 3 else "focus"))
         self.pill.pack_start(title_click, True, True, 0)
 
         self.src = Gtk.Label()
@@ -893,7 +995,7 @@ class NowPlaying:
         title = GLib.markup_escape_text(t["title"] or "Unknown")
         artist = GLib.markup_escape_text(t.get("artist") or "")
         show_artist = artist and self.mode == "full"
-        song.set_markup(f"{title}" + (f"  <span foreground='#8087a2'>{artist}</span>" if show_artist else ""))
+        song.set_markup(f"{title}" + (f"  <span foreground='{self.muted}'>{artist}</span>" if show_artist else ""))
         song.set_visible(self.mode != "mini")
         path = t.get("art_path")
         if path:
@@ -907,7 +1009,9 @@ class NowPlaying:
         if rgb == self.tint:
             return
         self.tint = rgb
-        if rgb:
+        if rgb and GEOM["theme"] == "glass":
+            css = ""  # the glass stays white; the cover has the colour
+        elif rgb:
             r, g, b = rgb
             css = (f".np {{ background-color: rgba(54, 58, 79, 0.55); background-image: linear-gradient(90deg, "
                    f"rgba({r}, {g}, {b}, 0.32), rgba({r}, {g}, {b}, 0.10) 45%, rgba({r}, {g}, {b}, 0) 80%); }}")
@@ -990,12 +1094,19 @@ class Mixer:
     def __init__(self):
         try:
             with open(CONFIG) as f:
-                GEOM.update(json.load(f))
+                conf = json.load(f)
         except (OSError, ValueError):
-            pass
+            conf = {}
+        GEOM["theme"] = conf.get("theme", "auto")
+        if GEOM["theme"] == "auto":
+            GEOM["theme"] = "glass" if niri_socket() else "bar"
+        if GEOM["theme"] == "glass":
+            GEOM.update(GLASS_GEOM)
+        GEOM.update({k: v for k, v in conf.items() if k != "theme"})
         IGNORE[:] = [norm(a) for a in GEOM["ignore_apps"]]
         css = Gtk.CssProvider()
-        css.load_from_data(CSS + NP_CSS + (b"window { background: #24273a; }" if "--np" in sys.argv else b""))
+        glass = GEOM["theme"] == "glass"
+        css.load_from_data(GLASS_CSS if glass else CSS + NP_CSS + (b"window { background: #24273a; }" if "--np" in sys.argv and not glass else b""))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.mpris = Mpris()
@@ -1125,8 +1236,12 @@ class Mixer:
 
     def place(self):
         """Center the mixer under the audio module, kept on screen."""
-        if GtkLayerShell is None or not self.anchor:
+        if GtkLayerShell is None:
             return
+        if not self.anchor:  # no bar: centred under the pill
+            GtkLayerShell.set_anchor(self.win, GtkLayerShell.Edge.LEFT, False)
+            return
+        GtkLayerShell.set_anchor(self.win, GtkLayerShell.Edge.LEFT, True)
         x, w = self.anchor
         mon = Gdk.Display.get_default().get_monitor(0)
         screen_w = mon.get_geometry().width if mon else 1920
@@ -1228,8 +1343,11 @@ class Mixer:
             return
         if cmd == "focus":
             if t["source"] == "laptop":
-                subprocess.Popen(["sh", "-c", "swaymsg '[app_id=\"(?i)spotify\"] focus' >/dev/null 2>&1 || "
-                                  "swaymsg '[class=\"(?i)spotify\"] focus' >/dev/null 2>&1"])
+                focus_window("spotify")
+            return
+        if cmd == "mixer":
+            self.pinned = not (self.pinned and self.win.get_visible())
+            (self.show if self.pinned else self.hide)()
             return
         if t["source"] == "laptop":
             self.mpris.command(t["id"], cmd)
